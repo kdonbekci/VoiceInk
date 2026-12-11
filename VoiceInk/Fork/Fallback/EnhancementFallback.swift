@@ -65,8 +65,10 @@ enum EnhancementFallback {
             )
 
             do {
-                let reply = try await ModeThinking.withLevel(target?.thinkingLevel) {
-                    try await operation(fallback)
+                let reply = try await showingInHUD {
+                    try await ModeThinking.withLevel(target?.thinkingLevel) {
+                        try await operation(fallback)
+                    }
                 }
                 if !reply.text.isEmpty {
                     let record = FallbackHistory.Record(
@@ -84,6 +86,21 @@ enum EnhancementFallback {
                 )
                 throw error
             }
+        }
+    }
+
+    /// Runs the fallback request with `FallbackActivity` raised, so the recorder HUD reads "Fallback".
+    private nonisolated(nonsending) static func showingInHUD<T>(
+        _ operation: nonisolated(nonsending) () async throws -> T
+    ) async rethrows -> T {
+        await FallbackActivity.begin()
+        do {
+            let result = try await operation()
+            await FallbackActivity.end()
+            return result
+        } catch {
+            await FallbackActivity.end()
+            throw error
         }
     }
 

@@ -100,7 +100,7 @@ struct ProcessingStatusDisplay: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            Text(label)
+            FallbackStatusLabel(label, isEnhancing: mode == .enhancing)  // Fork: "Fallback" while it runs (VoiceInk/Fork/Fallback).
                 .foregroundColor(color)
                 .font(.subheadline.weight(.medium))
                 .lineLimit(1)

@@ -204,6 +204,35 @@ struct ModeFallbackTests {
         #expect(ModeThinking.activeLevel == nil)
     }
 
+    @Test func hudActivityCountsOverlappingFallbacks() {
+        // Synchronous on the main actor, so fallbacks in parallel tests can't interleave.
+        let base = FallbackActivity.shared.running
+        FallbackActivity.begin()
+        FallbackActivity.begin()
+        #expect(FallbackActivity.shared.isRunning)
+        #expect(FallbackActivity.shared.running == base + 2)
+        FallbackActivity.end()
+        FallbackActivity.end()
+        #expect(FallbackActivity.shared.running == base)
+    }
+
+    @Test func hudShowsTheFallbackWhileItRuns() async throws {
+        let configuration = EnhancementRuntimeConfiguration(
+            mode: nil, isEnabled: true, prompt: CustomPrompt(title: "P", promptText: "p"),
+            provider: .openRouter, modelName: "x/model")
+        let history = EnhancementRecordStore<FallbackHistory.Record>(
+            fileURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent("fallback-history-\(UUID().uuidString).json"),
+            maxRecords: 10)
+        var duringFallback = false
+        _ = try await EnhancementFallback.run(configuration, target: haiku, history: history) { config in
+            if config.provider == .openRouter { throw EnhancementError.serverError }
+            duringFallback = await MainActor.run { FallbackActivity.shared.isRunning }
+            return ("fallback", nil, nil)
+        }
+        #expect(duringFallback)
+    }
+
     @Test func eachModeUsesItsOwnFallback() async {
         let withFallback = ModeConfig(name: "With", isAIEnhancementEnabled: true)
         let without = ModeConfig(name: "Without", isAIEnhancementEnabled: true)
