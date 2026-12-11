@@ -308,6 +308,7 @@ struct HistoryTranscriptDetail: View {
                 transcription.promptName,
                 transcription.aiEnhancementModelName,
                 transcription.enhancementDuration?.formatTiming(),
+                ThinkingHistory.shared.detail(for: transcription),  // Fork: per-mode thinking level (VoiceInk/Fork/Thinking).
             ]
             .compactMap { $0 }
             .filter { !$0.isEmpty }

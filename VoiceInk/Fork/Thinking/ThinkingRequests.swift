@@ -28,11 +28,13 @@ enum ThinkingRequests {
         switch provider {
         case .anthropic:
             guard let modelInfo = ThinkingCapabilities.anthropicLevels[model] else { return nil }
+            ModeThinking.markApplied()
             return try await anthropic(
                 model: model, modelInfo: modelInfo, level: level, messages: messages, systemPrompt: systemPrompt,
                 timeout: timeout, retryOnTimeout: retryOnTimeout)
         case .openAI:
             // Temperature only at "none"; OpenAI rejects it at every other effort.
+            ModeThinking.markApplied()
             return try await openAICompatible(
                 provider: provider, model: model, effort: ThinkingCapabilities.effort(for: level),
                 temperature: level == .off ? 0.3 : nil, extraBody: [:], messages: messages,
@@ -40,6 +42,7 @@ enum ThinkingRequests {
         case .groq, .cerebras:
             let table = provider == .groq ? ThinkingCapabilities.groqLevels : ThinkingCapabilities.cerebrasLevels
             guard let modelInfo = table[model] else { return nil }
+            ModeThinking.markApplied()
             return try await openAICompatible(
                 provider: provider, model: model, effort: ThinkingCapabilities.effort(for: level),
                 temperature: 0.3, extraBody: modelInfo.hideReasoning(level), messages: messages,
@@ -54,7 +57,9 @@ enum ThinkingRequests {
         guard let level = ModeThinking.activeLevel,
             ThinkingCapabilities.isValid(level, provider: .gemini, model: model)
         else { return nil }
-        return GeminiThinkingLevel(rawValue: level.rawValue)
+        guard let geminiLevel = GeminiThinkingLevel(rawValue: level.rawValue) else { return nil }
+        ModeThinking.markApplied()
+        return geminiLevel
     }
 
     /// Hook in `AIService.performChatCompletion`'s OpenRouter case: replaces upstream's lowest-latency
@@ -67,6 +72,7 @@ enum ThinkingRequests {
         guard let level = ModeThinking.activeLevel,
             ThinkingCapabilities.isValid(level, provider: .openRouter, model: model, openRouterModel: metadata)
         else { return policy }
+        ModeThinking.markApplied()
         return OpenRouterRequestPolicy(
             model: policy.model,
             temperature: level == .off ? policy.temperature : nil,

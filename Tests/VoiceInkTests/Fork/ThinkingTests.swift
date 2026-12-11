@@ -153,10 +153,95 @@ struct ModeThinkingTests {
             ModeThinking.commit(modeID: modeID)
         }
 
-        let inside = await ModeThinking.withMode(modeID) { ModeThinking.activeLevel }
+        let (inside, insideRecord) = await ModeThinking.withThinking(modeID) { ModeThinking.activeLevel }
         #expect(inside == .medium)
+        #expect(insideRecord.level == .medium)
+        #expect(!insideRecord.applied)
         #expect(ModeThinking.activeLevel == nil)
-        let noMode = await ModeThinking.withMode(nil) { ModeThinking.activeLevel }
+        let (noMode, noModeRecord) = await ModeThinking.withThinking(nil) { ModeThinking.activeLevel }
         #expect(noMode == nil)
+        #expect(noModeRecord.level == nil)
+    }
+
+    @Test func recordShowsWhetherARequestCarriedTheLevel() async {
+        let modeID = UUID()
+        ModeThinking.beginEditing(modeID: modeID)
+        ModeThinking.stage(.high, for: modeID)
+        ModeThinking.commit(modeID: modeID)
+        defer {
+            ModeThinking.beginEditing(modeID: modeID)
+            ModeThinking.stage(nil, for: modeID)
+            ModeThinking.commit(modeID: modeID)
+        }
+
+        let (_, sent) = await ModeThinking.withThinking(modeID) { ModeThinking.markApplied() }
+        #expect(sent == ThinkingHistory.Record(level: .high, applied: true, date: sent.date))
+
+        // Outside a mode enhancement, marking does nothing.
+        ModeThinking.markApplied()
+        let (_, notSent) = await ModeThinking.withThinking(modeID) {}
+        #expect(!notSent.applied)
+    }
+}
+
+struct ThinkingHistoryTests {
+    private func makeHistory() -> (ThinkingHistory, URL) {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("thinking-history-\(UUID().uuidString).json")
+        return (ThinkingHistory(fileURL: url), url)
+    }
+
+    @Test func findsARecordByWhatTheTranscriptionStores() {
+        let (history, url) = makeHistory()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let record = ThinkingHistory.Record(level: .high, applied: true, date: Date())
+        history.save(record, text: "Hello.", systemMessage: "Fix it.", userMessage: "hello")
+
+        #expect(history.record(text: "Hello.", systemMessage: "Fix it.", userMessage: "hello") == record)
+        #expect(history.record(text: "Hello.", systemMessage: "Fix it.", userMessage: "other") == nil)
+        #expect(history.record(text: nil, systemMessage: "Fix it.", userMessage: "hello") == nil)
+    }
+
+    @Test func keyKeepsThePartsApart() {
+        #expect(
+            ThinkingHistory.key(text: "ab", systemMessage: "c", userMessage: nil)
+                != ThinkingHistory.key(text: "a", systemMessage: "bc", userMessage: nil))
+    }
+
+    @Test func recordsSurviveARelaunch() async throws {
+        let (history, url) = makeHistory()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let record = ThinkingHistory.Record(level: .low, applied: false, date: Date())
+        history.save(record, text: "Hi.", systemMessage: nil, userMessage: "hi")
+
+        // Writes are queued; wait for the file to appear.
+        for _ in 0..<50 where !FileManager.default.fileExists(atPath: url.path) {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let reopened = ThinkingHistory(fileURL: url)
+        #expect(reopened.record(text: "Hi.", systemMessage: nil, userMessage: "hi") == record)
+    }
+
+    @Test func dropsTheOldestPastTheCap() {
+        let (history, url) = makeHistory()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let start = Date(timeIntervalSince1970: 0)
+        for index in 0...ThinkingHistory.maxRecords {
+            let record = ThinkingHistory.Record(
+                level: nil, applied: false, date: start.addingTimeInterval(TimeInterval(index)))
+            history.save(record, text: "\(index)", systemMessage: nil, userMessage: nil)
+        }
+        #expect(history.record(text: "0", systemMessage: nil, userMessage: nil) == nil)
+        #expect(history.record(text: "1", systemMessage: nil, userMessage: nil) != nil)
+        #expect(history.record(text: "\(ThinkingHistory.maxRecords)", systemMessage: nil, userMessage: nil) != nil)
+    }
+
+    @Test func titles() {
+        let date = Date()
+        #expect(ThinkingHistory.title(for: .init(level: nil, applied: false, date: date)) == "Default")
+        #expect(ThinkingHistory.title(for: .init(level: .high, applied: true, date: date)) == "High")
+        #expect(
+            ThinkingHistory.title(for: .init(level: .high, applied: false, date: date))
+                == "Default (High not supported by this model)")
     }
 }

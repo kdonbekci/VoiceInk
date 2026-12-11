@@ -145,6 +145,7 @@ struct HistoryInfoPopover: View {
         add("clock", "Enhancement time", transcription.enhancementDuration?.formatTiming())
         add("bolt", "Mode", transcription.modeName)
         add("text.bubble", "Prompt", transcription.promptName)
+        add("brain", "Thinking", ThinkingHistory.shared.title(for: transcription))  // Fork: per-mode thinking level (VoiceInk/Fork/Thinking).
         return items
     }
 

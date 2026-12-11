@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Fork: each mode's thinking level, stored apart from upstream's `ModeConfig` so syncing upstream
 /// never conflicts with it. No stored level means "Default" (upstream's request, unchanged).
@@ -58,16 +59,51 @@ enum ModeThinking {
 
     // MARK: - Request time
 
-    /// The level of the mode whose enhancement is running. Read by `ThinkingRequests`, which checks
-    /// it against the provider and model before using it. Unset outside mode enhancement, so the
-    /// Assistant chat and AutoLearn reviewer keep upstream's behavior.
-    @TaskLocal static var activeLevel: ThinkingLevel?
+    /// The mode enhancement that is running, when its mode has a level. Unset outside mode enhancement,
+    /// so the Assistant chat and AutoLearn reviewer keep upstream's behavior.
+    @TaskLocal private static var current: ActiveEnhancement?
 
-    /// Runs one mode enhancement with that mode's level active (hook in `AIEnhancementService.enhance`).
-    nonisolated(nonsending) static func withMode<T>(
+    /// The level of the mode whose enhancement is running. Read by `ThinkingRequests`, which checks
+    /// it against the provider and model before using it.
+    static var activeLevel: ThinkingLevel? { current?.level }
+
+    /// Called by `ThinkingRequests` when a request carries the active level, so history can show it.
+    static func markApplied() {
+        current?.applied.store(true, ordering: .relaxed)
+    }
+
+    /// Runs one mode enhancement with that mode's level active, then records for the history page
+    /// which level it ran with (hook in `AIEnhancementService.enhance`). Typed to `makeRequest`'s reply
+    /// on purpose: if upstream changes that reply, the hook stops compiling instead of silently not recording.
+    nonisolated(nonsending) static func withMode(
+        _ modeID: UUID?,
+        operation: nonisolated(nonsending) () async throws -> (text: String, systemMessage: String?, userMessage: String?)
+    ) async throws -> (text: String, systemMessage: String?, userMessage: String?) {
+        let (reply, record) = try await withThinking(modeID, operation: operation)
+        ThinkingHistory.shared.save(
+            record, text: reply.text, systemMessage: reply.systemMessage, userMessage: reply.userMessage)
+        return reply
+    }
+
+    /// Runs `operation` with the mode's level active and returns what it ran with.
+    nonisolated(nonsending) static func withThinking<T>(
         _ modeID: UUID?,
         operation: nonisolated(nonsending) () async throws -> T
-    ) async rethrows -> T {
-        try await $activeLevel.withValue(modeID.flatMap(savedLevel(for:)), operation: operation)
+    ) async rethrows -> (T, ThinkingHistory.Record) {
+        let level = modeID.flatMap(savedLevel(for:))
+        let active = level.map(ActiveEnhancement.init(level:))
+        let result = try await $current.withValue(active, operation: operation)
+        let record = ThinkingHistory.Record(
+            level: level, applied: active?.applied.load(ordering: .relaxed) ?? false, date: Date())
+        return (result, record)
+    }
+
+    private final class ActiveEnhancement: Sendable {
+        let level: ThinkingLevel
+        let applied = Atomic<Bool>(false)
+
+        init(level: ThinkingLevel) {
+            self.level = level
+        }
     }
 }
