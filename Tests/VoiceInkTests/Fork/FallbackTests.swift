@@ -77,6 +77,46 @@ struct EnhancementFallbackTests {
         #expect(record.failedThinking == nil)
     }
 
+    @Test func fallbacksAreTriedInOrderUntilOneSucceeds() async throws {
+        let history = makeHistory()
+        let sonnet = EnhancementFallback.Target(provider: .anthropic, model: "claude-sonnet-5-5")
+        let gpt = EnhancementFallback.Target(provider: .openAI, model: "gpt-5")
+        var models: [String?] = []
+        var retries: [Bool?] = []
+        let reply = try await EnhancementFallback.run(primary(), targets: [sonnet, gpt, haiku], history: history) {
+            config in
+            models.append(config.modelName)
+            retries.append(EnhancementFallback.retryOnTimeoutOverride)
+            if config.provider == .openAI { return ("gpt", "system", "user") }
+            throw EnhancementError.rateLimitExceeded
+        }
+        #expect(reply.text == "gpt")
+        #expect(models == ["x/model", "claude-sonnet-5-5", "gpt-5"])
+        // Every model but the last had a fallback waiting behind it; here none ran last.
+        #expect(retries == [false, false, false])
+
+        let record = try #require(history.record(text: "gpt", systemMessage: "system", userMessage: "user"))
+        #expect(record.model == "gpt-5")
+        #expect(record.allFailures.map(\.model) == ["x/model", "claude-sonnet-5-5"])
+        #expect(record.failedModel == "x/model")
+    }
+
+    @Test func theLastModelKeepsTheUsersRetrySetting() async throws {
+        var retries: [Bool?] = []
+        _ = try? await EnhancementFallback.run(primary(), targets: [haiku], history: makeHistory()) { _ in
+            retries.append(EnhancementFallback.retryOnTimeoutOverride)
+            throw EnhancementError.timeout
+        }
+        #expect(retries == [false, nil])
+    }
+
+    @Test func repeatedModelsAreSkipped() {
+        let again = EnhancementFallback.Target(provider: .openRouter, model: "x/model")
+        let configurations = EnhancementFallback.fallbackConfigurations(
+            for: primary(), targets: [haiku, again, haiku])
+        #expect(configurations.map(\.configuration.modelName) == ["claude-haiku-5-5"])
+    }
+
     @Test func whenBothFailThePrimaryErrorIsThrown() async {
         await #expect(throws: EnhancementError.self) {
             _ = try await EnhancementFallback.run(primary(), target: haiku, history: makeHistory()) { config in
@@ -132,7 +172,7 @@ struct ModeFallbackTests {
 
     private func clear(_ modeID: UUID) {
         ModeFallback.beginEditing(modeID: modeID)
-        ModeFallback.stage(nil, for: modeID)
+        ModeFallback.stage([], for: modeID)
         ModeFallback.commit(modeID: modeID)
     }
 
@@ -141,23 +181,57 @@ struct ModeFallbackTests {
         defer { clear(modeID) }
 
         ModeFallback.beginEditing(modeID: modeID)
-        ModeFallback.stage(haiku, for: modeID)
-        #expect(ModeFallback.stagedTarget(for: modeID) == haiku)
-        #expect(ModeFallback.savedTarget(for: modeID) == nil)
+        ModeFallback.stage([haiku], for: modeID)
+        #expect(ModeFallback.stagedTargets(for: modeID) == [haiku])
+        #expect(ModeFallback.savedTargets(for: modeID).isEmpty)
 
         ModeFallback.commit(modeID: modeID)
-        #expect(ModeFallback.savedTarget(for: modeID) == haiku)
+        #expect(ModeFallback.savedTargets(for: modeID) == [haiku])
 
         // Reopening and closing without saving keeps the saved fallback.
         ModeFallback.beginEditing(modeID: modeID)
-        ModeFallback.stage(nil, for: modeID)
+        ModeFallback.stage([], for: modeID)
         ModeFallback.beginEditing(modeID: modeID)
-        #expect(ModeFallback.stagedTarget(for: modeID) == haiku)
+        #expect(ModeFallback.stagedTargets(for: modeID) == [haiku])
 
         // Choosing None removes it.
-        ModeFallback.stage(nil, for: modeID)
+        ModeFallback.stage([], for: modeID)
         ModeFallback.commit(modeID: modeID)
-        #expect(ModeFallback.savedTarget(for: modeID) == nil)
+        #expect(ModeFallback.savedTargets(for: modeID).isEmpty)
+    }
+
+    @Test func fallbacksKeepTheirOrder() {
+        let modeID = UUID()
+        defer { clear(modeID) }
+        let sonnet = EnhancementFallback.Target(provider: .anthropic, model: "claude-sonnet-5-5", thinkingLevel: .high)
+        let gpt = EnhancementFallback.Target(provider: .openAI, model: "gpt-5")
+
+        ModeFallback.beginEditing(modeID: modeID)
+        ModeFallback.stage([sonnet, gpt, haiku], for: modeID)
+        ModeFallback.commit(modeID: modeID)
+        #expect(ModeFallback.savedTargets(for: modeID) == [sonnet, gpt, haiku])
+
+        // Swapping the first two is just a new order.
+        ModeFallback.beginEditing(modeID: modeID)
+        ModeFallback.stage([gpt, sonnet, haiku], for: modeID)
+        ModeFallback.commit(modeID: modeID)
+        #expect(ModeFallback.savedTargets(for: modeID) == [gpt, sonnet, haiku])
+
+        // Never more than the mode's own model plus `maxModels - 1` fallbacks.
+        ModeFallback.beginEditing(modeID: modeID)
+        ModeFallback.stage([gpt, sonnet, haiku, .init(provider: .groq, model: "z")], for: modeID)
+        ModeFallback.commit(modeID: modeID)
+        #expect(ModeFallback.savedTargets(for: modeID).count == ModeFallback.maxModels - 1)
+    }
+
+    @Test func aFallbackSavedBeforeListsStillLoads() throws {
+        let modeID = UUID()
+        defer { clear(modeID) }
+        let single = #"{"provider":"Anthropic","model":"claude-haiku-5-5","thinking":"low"}"#
+        UserDefaults.standard.set(Data(single.utf8), forKey: "fork.modeFallback." + modeID.uuidString)
+        #expect(
+            ModeFallback.savedTargets(for: modeID)
+                == [.init(provider: .anthropic, model: "claude-haiku-5-5", thinkingLevel: .low)])
     }
 
     @Test func fallbackThinkingLevelIsSavedWithIt() {
@@ -166,9 +240,9 @@ struct ModeFallbackTests {
         let thinking = EnhancementFallback.Target(provider: .anthropic, model: "claude-haiku-5-5", thinkingLevel: .low)
 
         ModeFallback.beginEditing(modeID: modeID)
-        ModeFallback.stage(thinking, for: modeID)
+        ModeFallback.stage([thinking], for: modeID)
         ModeFallback.commit(modeID: modeID)
-        #expect(ModeFallback.savedTarget(for: modeID) == thinking)
+        #expect(ModeFallback.savedTargets(for: modeID) == [thinking])
     }
 
     @Test func fallbackRunsAtItsOwnThinkingLevel() async throws {
@@ -256,7 +330,7 @@ struct ModeFallbackTests {
         let withFallback = ModeConfig(name: "With", isAIEnhancementEnabled: true)
         let without = ModeConfig(name: "Without", isAIEnhancementEnabled: true)
         ModeFallback.beginEditing(modeID: withFallback.id)
-        ModeFallback.stage(haiku, for: withFallback.id)
+        ModeFallback.stage([haiku], for: withFallback.id)
         ModeFallback.commit(modeID: withFallback.id)
         defer { clear(withFallback.id) }
 
@@ -296,14 +370,29 @@ struct FallbackHistoryTests {
                 == "claude-haiku-5-5 (Anthropic), after x/model failed: Rate limit exceeded.")
     }
 
-    @Test func failedDetailShowsModelTimeAndThinking() {
+    @Test func failedDetailShowsModelTimeAndThinking() throws {
         var record = FallbackHistory.Record(
             failedProvider: "OpenRouter", failedModel: "x/model", failure: "Request timed out.",
             provider: "Anthropic", model: "claude-haiku-5-5", date: Date())
-        #expect(FallbackHistory.failedDetail(for: record) == "x/model")
+        #expect(FallbackHistory.failedDetail(for: try #require(record.allFailures.first)) == "x/model")
         record.failedDuration = 12.34
         record.failedThinking = ThinkingHistory.Record(level: .high, applied: true, date: Date())
-        #expect(FallbackHistory.failedDetail(for: record) == "x/model · 12.3s · Thinking: High")
+        #expect(record.allFailures.count == 1)
+        #expect(
+            FallbackHistory.failedDetail(for: try #require(record.allFailures.first))
+                == "x/model · 12.3s · Thinking: High")
+    }
+
+    @Test func titleNamesEveryFailedModel() {
+        let record = FallbackHistory.Record(
+            failures: [
+                .init(provider: "OpenRouter", model: "x/model", failure: "Rate limit exceeded."),
+                .init(provider: "Groq", model: "y/model", failure: "HTTP 500"),
+            ],
+            provider: "Anthropic", model: "claude-haiku-5-5", date: Date(), duration: 1)
+        #expect(record.failedModel == "x/model")
+        #expect(record.allFailures.map(\.model) == ["x/model", "y/model"])
+        #expect(FallbackHistory.title(for: record) == "claude-haiku-5-5 (Anthropic), after x/model and y/model failed")
     }
 
     @Test func olderRecordsWithoutTimesStillDecode() throws {

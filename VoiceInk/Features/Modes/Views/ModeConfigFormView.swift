@@ -362,6 +362,11 @@ struct ModeConfigFormView: View {
             )
 
             if draft.isAIEnhancementEnabled {
+                #if LOCAL_BUILD
+                // Fork: the mode's models as draggable cards in priority order, in place of the rows below (VoiceInk/Fork/Fallback).
+                ModeModelPriorityList(draft: $draft, snapshot: warmupSnapshot)
+                if let provider = configuredSelectedAIProvider, provider != .voiceInkRefine { promptPicker }
+                #else  // Fork: upstream's rows, unused by the fork's local builds.
                 let providerOptions = aiProviderOptions
 
                 if providerOptions.isEmpty {
@@ -401,10 +406,10 @@ struct ModeConfigFormView: View {
                 if let provider = configuredSelectedAIProvider {
                     aiModelPicker(for: provider)
                     if provider != .voiceInkRefine {
-                        ModeFallbackPicker(modeID: draft.id)  // Fork: per-mode fallback model (VoiceInk/Fork/Fallback).
                         promptPicker
                     }
                 }
+                #endif  // Fork: end of the priority list hook.
             }
         } header: {
             HStack(spacing: 4) {
@@ -483,9 +488,6 @@ struct ModeConfigFormView: View {
                 } else {
                     SettingsPicker("AI Model", selection: modelBinding, options: models, title: { $0 })
                 }
-
-                // Fork: per-mode thinking level (VoiceInk/Fork/Thinking).
-                ThinkingLevelPicker(modeID: draft.id, provider: provider, model: modelBinding.wrappedValue)
 
                 if provider == .openRouter {
                     Button("Refresh Models") {

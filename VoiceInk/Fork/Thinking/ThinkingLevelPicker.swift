@@ -1,8 +1,7 @@
 import LLMkit
 import SwiftUI
 
-/// Fork: the mode form's "Thinking" row, shown under "AI Model" (hook in `ModeConfigFormView.aiModelPicker`),
-/// and the fallback model's, under "Fallback Model" (`ModeFallbackPicker`).
+/// Fork: the "Thinking" row of each model card in the mode form (`ModeModelPriorityList`).
 /// Lists only the levels the chosen model accepts; hidden for models that have none.
 struct ThinkingLevelPicker: View {
     let provider: AIProvider
@@ -10,15 +9,6 @@ struct ThinkingLevelPicker: View {
     private let title: LocalizedStringKey
     /// The staged level, which may have been chosen for another model.
     private let staged: Binding<ThinkingLevel?>
-
-    /// The mode's own level, staged in `ModeThinking`.
-    init(modeID: UUID, provider: AIProvider, model: String) {
-        self.init(
-            "Thinking", provider: provider, model: model,
-            selection: Binding(
-                get: { ModeThinking.stagedLevel(for: modeID) },
-                set: { level in ModeThinking.stage(level, for: modeID) }))
-    }
 
     init(_ title: LocalizedStringKey, provider: AIProvider, model: String, selection: Binding<ThinkingLevel?>) {
         self.title = title
@@ -30,9 +20,6 @@ struct ThinkingLevelPicker: View {
     @EnvironmentObject private var aiService: AIService
     @AppStorage(EnhancementRequestSettings.timeoutKey) private var timeoutSeconds =
         EnhancementRequestSettings.defaultTimeoutSeconds
-
-    /// Observed so the mode's row redraws when its staged level changes; the binding alone wouldn't.
-    @ObservedObject private var drafts = ModeThinking.Drafts.shared
 
     private var openRouterModel: OpenRouterModel? {
         provider == .openRouter ? aiService.openRouterModelMetadata(for: model) : nil
