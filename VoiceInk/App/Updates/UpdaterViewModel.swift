@@ -52,7 +52,11 @@ final class UpdaterViewModel: NSObject, ObservableObject, SPUUpdaterDelegate {
             }
             .store(in: &subscriptions)
 
-        updaterController.startUpdater()
+        // Fork: local builds never start Sparkle. Upstream's appcast is signed with
+        // the key this build also carries, so an official update would replace the fork.
+        #if !LOCAL_BUILD
+            updaterController.startUpdater()
+        #endif
     }
 
     func setAutomaticallyChecksForUpdates(_ value: Bool) {

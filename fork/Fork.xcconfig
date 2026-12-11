@@ -1,0 +1,17 @@
+// Fork.xcconfig: identity of the design.wiggle fork of VoiceInk.
+// Included last by LocalBuild.xcconfig, so it applies to `make local` builds only.
+//
+// `make local` passes LocalBuild.xcconfig with -xcconfig, which applies to every
+// target, Swift packages included. Each setting below is keyed by TARGET_NAME so
+// it changes the main app only; the RefineXPC helper and packages keep upstream's
+// values (an XPC service bundled in the app is looked up inside that app, so its
+// name need not change).
+
+FORK_BUNDLE_IDENTIFIER = design.wiggle.VoiceInk
+FORK_DISPLAY_NAME = VoiceInk Fork
+
+FORK_PRODUCT_BUNDLE_IDENTIFIER_VoiceInk = $(FORK_BUNDLE_IDENTIFIER)
+PRODUCT_BUNDLE_IDENTIFIER = $(FORK_PRODUCT_BUNDLE_IDENTIFIER_$(TARGET_NAME):default=$(inherited))
+
+FORK_INFOPLIST_KEY_CFBundleDisplayName_VoiceInk = $(FORK_DISPLAY_NAME)
+INFOPLIST_KEY_CFBundleDisplayName = $(FORK_INFOPLIST_KEY_CFBundleDisplayName_$(TARGET_NAME):default=$(inherited))

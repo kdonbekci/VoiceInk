@@ -13,3 +13,6 @@ PROVISIONING_PROFILE_SPECIFIER =
 
 // Add LOCAL_BUILD compilation flag so Swift code can use #if LOCAL_BUILD
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) LOCAL_BUILD
+
+// Fork: design.wiggle fork identity (bundle ID, name). Keep this include last.
+#include? "fork/Fork.xcconfig"
