@@ -72,6 +72,7 @@ struct ModeConfigEditorView: View {
     }
 
     private func prepareView() {
+        ModeThinking.beginEditing(modeID: draft.id)  // Fork: stage this mode's thinking level.
         modeWarmupStore.configure(
             aiService: aiService,
             enhancementService: enhancementService,
@@ -116,6 +117,7 @@ struct ModeConfigEditorView: View {
         }
 
         didSaveConfiguration = true
+        ModeThinking.commit(modeID: draft.id)  // Fork: save the staged thinking level.
         onDismiss()
     }
 

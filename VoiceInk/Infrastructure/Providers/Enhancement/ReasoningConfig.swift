@@ -20,6 +20,8 @@ struct ReasoningConfig {
     // Gemini 2.5 Flash-Lite is intentionally omitted because its Interactions
     // API default has thinking off.
     static func geminiThinkingLevel(for modelName: String) -> GeminiThinkingLevel? {
+        // Fork: a mode's thinking level, when set and valid for this model.
+        if let forkLevel = ThinkingRequests.geminiThinkingLevel(model: modelName) { return forkLevel }
         if geminiMinimalThinkingModels.contains(modelName) {
             return .minimal
         }

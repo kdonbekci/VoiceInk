@@ -483,6 +483,9 @@ struct ModeConfigFormView: View {
                     SettingsPicker("AI Model", selection: modelBinding, options: models, title: { $0 })
                 }
 
+                // Fork: per-mode thinking level (VoiceInk/Fork/Thinking).
+                ThinkingLevelPicker(modeID: draft.id, provider: provider, model: modelBinding.wrappedValue)
+
                 if provider == .openRouter {
                     Button("Refresh Models") {
                         Task { await aiService.fetchOpenRouterModels() }

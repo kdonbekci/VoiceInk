@@ -266,12 +266,13 @@ class AIEnhancementService: ObservableObject {
         let promptName = configuration.prompt?.title
 
         do {
-            let requestResult = try await makeRequest(
+            // Fork: run the request with this mode's thinking level active (VoiceInk/Fork/Thinking).
+            let requestResult = try await ModeThinking.withMode(configuration.mode?.id) { try await makeRequest(
                 text: text,
                 configuration: configuration,
                 contextSnapshot: contextSnapshot,
                 vocabulary: preparedVocabulary
-            )
+            ) }
             let endTime = Date()
             let duration = endTime.timeIntervalSince(startTime)
             return AIEnhancementResult(

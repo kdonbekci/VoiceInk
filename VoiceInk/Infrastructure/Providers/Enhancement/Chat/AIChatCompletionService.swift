@@ -18,6 +18,14 @@ extension AIService {
     ) async throws -> AIChatCompletionResult {
         let resolvedModel = modelName?.isEmpty == false ? modelName! : selectedModel(for: provider)
 
+        // Fork: a mode's thinking level for providers LLMkit can't send it to (VoiceInk/Fork/Thinking).
+        if let forkText = try await ThinkingRequests.chatCompletionIfNeeded(
+            provider: provider, model: resolvedModel, messages: messages, systemPrompt: systemPrompt,
+            timeout: timeout, retryOnTimeout: retryOnTimeout)
+        {
+            return AIChatCompletionResult(text: forkText, openRouterCompletion: nil)
+        }
+
         let result: String
         var openRouterCompletion: OpenRouterCompletion? = nil
         switch provider {
@@ -42,10 +50,11 @@ extension AIService {
                 retryOnTimeout: retryOnTimeout
             )
         case .openRouter:
-            let policy = OpenRouterRequestPolicy.lowLatency(
+            // Fork: the mode's thinking level replaces upstream's lowest-latency reasoning.
+            let policy = ThinkingRequests.openRouterPolicy(adjusting: OpenRouterRequestPolicy.lowLatency(
                 modelName: resolvedModel,
                 modelMetadata: openRouterModelMetadata(for: resolvedModel)
-            )
+            ), model: resolvedModel, metadata: openRouterModelMetadata(for: resolvedModel))
             let completion = try await OpenRouterClient.chatCompletion(
                 apiKey: try chatAPIKey(for: provider, modelName: resolvedModel),
                 model: policy.model,
