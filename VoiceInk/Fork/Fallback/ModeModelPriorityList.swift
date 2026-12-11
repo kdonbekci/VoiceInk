@@ -12,6 +12,8 @@ import UniformTypeIdentifiers
 /// Mirrors upstream's provider rules from `ModeConfigFormView.aiModelPicker` and the AI Provider picker's `onChange`
 /// (Local CLI has no model, VoiceInk Refine has its own models and no prompt, Ollama refreshes, a new provider
 /// starts at its selected model). After an upstream sync that changes them, update `defaultModel` and `modelPicker`.
+/// Anthropic and OpenAI cards pick from `CatalogModelPicker` (the provider's current models by price, then every
+/// model its API offers) instead of upstream's fixed list.
 struct ModeModelPriorityList: View {
     @Binding var draft: ModeConfigDraft
     let snapshot: ModeFormWarmupSnapshot
@@ -278,6 +280,8 @@ struct ModeModelPriorityList: View {
                         .foregroundColor(AppTheme.Text.secondary)
                 }
             }
+        case .anthropic, .openAI:
+            CatalogModelPicker(provider: provider, model: model)
         default:
             let models = modelOptions(for: provider, current: model.wrappedValue)
             if provider.supportsCustomModelID {
