@@ -13,6 +13,16 @@ struct ThinkingCapabilityTests {
         #expect(!ThinkingCapabilities.levels(provider: .openAI, model: "gpt-5.4-nano").contains(.minimal))
     }
 
+    @Test func newestModelsOfferOnlyDocumentedLevels() {
+        // GPT-6.2 Sol rejects "none"; GPT-6.3 Astra lists only low to max.
+        #expect(ThinkingCapabilities.levels(provider: .openAI, model: "gpt-6.2-sol") == [.low, .medium, .high, .xhigh, .max])
+        #expect(!ThinkingCapabilities.isValid(.off, provider: .openAI, model: "gpt-6.3-astra"))
+        #expect(ThinkingCapabilities.levels(provider: .openAI, model: "gpt-6.1-terra").first == .off)
+        // Claude Opus 5.5 and Fable 5.2 always think.
+        #expect(ThinkingCapabilities.levels(provider: .anthropic, model: "claude-opus-5-5") == [.low, .medium, .high, .xhigh, .max])
+        #expect(!ThinkingCapabilities.isValid(.off, provider: .anthropic, model: "claude-fable-5-2"))
+    }
+
     @Test func nonReasoningAndUnknownModelsOfferDefaultOnly() {
         #expect(ThinkingCapabilities.levels(provider: .openAI, model: "gpt-4.1").isEmpty)
         #expect(ThinkingCapabilities.levels(provider: .openAI, model: "my-custom-model").isEmpty)
@@ -41,6 +51,13 @@ struct ThinkingCapabilityTests {
         #expect(ThinkingCapabilities.defaultBehavior(provider: .gemini, model: "gemini-3.6-flash") == .minimal)
         #expect(ThinkingCapabilities.defaultBehavior(provider: .anthropic, model: "claude-sonnet-5-5") == .high)
         #expect(ThinkingCapabilities.defaultBehavior(provider: .anthropic, model: "claude-haiku-5-5") == .medium)
+        #expect(ThinkingCapabilities.defaultBehavior(provider: .anthropic, model: "claude-opus-5-5") == .medium)
+        #expect(ThinkingCapabilities.defaultBehavior(provider: .anthropic, model: "claude-fable-5-2") == .high)
+        // Models upstream doesn't know: the fork's own Default request.
+        #expect(ThinkingCapabilities.defaultBehavior(provider: .openAI, model: "gpt-6.3-astra") == .low)
+        #expect(ThinkingCapabilities.defaultBehavior(provider: .openAI, model: "gpt-6.1-terra") == .off)
+        #expect(ThinkingCapabilities.defaultBehavior(provider: .openAI, model: "gpt-5.2") == nil)
+        #expect(ThinkingCapabilities.defaultBehavior(provider: .openAI, model: "gpt-4.1") == nil)
         #expect(ThinkingCapabilities.defaultBehavior(provider: .groq, model: "openai/gpt-oss-120b") == .low)
         #expect(ThinkingCapabilities.defaultBehavior(provider: .cerebras, model: "qwen-3.8-27b") == .off)
     }
@@ -60,6 +77,19 @@ struct ThinkingRequestBodyTests {
         let sent = high["messages"] as? [[String: String]]
         #expect(sent?.first == ["role": "system", "content": "Clean this up."])
         #expect(sent?.last == ["role": "user", "content": "hello"])
+    }
+
+    @Test func openAIDefaultForModelsUpstreamDoesntKnow() {
+        #expect(ThinkingRequests.sendsOpenAIDefault(model: "gpt-6.3-astra"))
+        #expect(ThinkingRequests.sendsOpenAIDefault(model: "gpt-5.2"))
+        #expect(!ThinkingRequests.sendsOpenAIDefault(model: "gpt-5.5"))
+        #expect(!ThinkingRequests.sendsOpenAIDefault(model: "gpt-4.1"))
+
+        // An unknown model gets neither field, so the API's defaults apply.
+        let unknown = ThinkingRequests.openAICompatibleBody(
+            model: "gpt-5.2", effort: nil, temperature: nil, extraBody: [:], messages: messages, systemPrompt: nil)
+        #expect(unknown["reasoning_effort"] == nil)
+        #expect(unknown["temperature"] == nil)
     }
 
     @Test func groqQwenHidesReasoningWhenThinking() throws {

@@ -23,7 +23,15 @@ enum ThinkingRequests {
     ) async throws -> String? {
         guard let level = ModeThinking.activeLevel,
             ThinkingCapabilities.isValid(level, provider: provider, model: model)
-        else { return nil }
+        else {
+            guard provider == .openAI, sendsOpenAIDefault(model: model) else { return nil }
+            // Upstream would send temperature without an effort, which OpenAI's reasoning models reject.
+            let level = ThinkingCapabilities.openAIDefaultLevels[model]
+            return try await openAICompatible(
+                provider: provider, model: model, effort: level.map(ThinkingCapabilities.effort(for:)),
+                temperature: level == .off ? 0.3 : nil, extraBody: [:], messages: messages,
+                systemPrompt: systemPrompt, timeout: timeout, retryOnTimeout: retryOnTimeout)
+        }
 
         switch provider {
         case .anthropic:
@@ -50,6 +58,13 @@ enum ThinkingRequests {
         default:
             return nil
         }
+    }
+
+    /// Whether a "Default" request to this OpenAI model goes through the fork rather than upstream: true for
+    /// models upstream doesn't list (newer ones, or any picked from the API's model list or typed in), because
+    /// upstream's request always sends `temperature` and only knows `reasoning_effort` for its own models.
+    static func sendsOpenAIDefault(model: String) -> Bool {
+        !AIProvider.openAI.availableModels.contains(model)
     }
 
     /// Hook in `ReasoningConfig.geminiThinkingLevel(for:)`. Nil: use upstream's level.
@@ -86,7 +101,7 @@ enum ThinkingRequests {
     private static func openAICompatible(
         provider: AIProvider,
         model: String,
-        effort: String,
+        effort: String?,
         temperature: Double?,
         extraBody: [String: Any],
         messages: [ChatMessage],
@@ -118,7 +133,7 @@ enum ThinkingRequests {
 
     static func openAICompatibleBody(
         model: String,
-        effort: String,
+        effort: String?,
         temperature: Double?,
         extraBody: [String: Any],
         messages: [(role: String, content: String)],
@@ -132,8 +147,10 @@ enum ThinkingRequests {
             "model": model,
             "messages": allMessages,
             "stream": false,
-            "reasoning_effort": effort,
         ]
+        if let effort {
+            body["reasoning_effort"] = effort
+        }
         if let temperature {
             body["temperature"] = temperature
         }

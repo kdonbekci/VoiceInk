@@ -3,7 +3,8 @@ import LLMkit
 
 /// Fork: which thinking levels each enhancement model accepts, so a mode can only pick valid ones.
 ///
-/// Built-in tables come from each provider's docs (checked 2026-12-10); OpenRouter reads each
+/// Built-in tables come from each provider's docs (checked 2026-12-10; GPT-6.1 to 6.3, Claude Opus 5.5
+/// and Fable 5.2 checked 2026-12-11); OpenRouter reads each
 /// model's live metadata. Models not listed here (custom model IDs, Custom provider, Mistral,
 /// Ollama, Local CLI, VoiceInk Refine) offer only "Default", which leaves upstream's request alone.
 /// When upstream adds a model to `AIProvider.availableModels`, add its row here after checking the
@@ -41,7 +42,8 @@ enum ThinkingCapabilities {
     ) -> ThinkingLevel? {
         switch provider {
         case .openAI:
-            return ReasoningConfig.openAINoneReasoningModels.contains(model) ? .off : nil
+            if ReasoningConfig.openAINoneReasoningModels.contains(model) { return .off }
+            return ThinkingRequests.sendsOpenAIDefault(model: model) ? openAIDefaultLevels[model] : nil
         case .gemini:
             guard geminiLevels[model] != nil else { return nil }
             return ReasoningConfig.geminiThinkingLevel(for: model).flatMap { ThinkingLevel(rawValue: $0.rawValue) }
@@ -79,6 +81,10 @@ enum ThinkingCapabilities {
         let withMax: [ThinkingLevel] = [.off, .low, .medium, .high, .xhigh, .max]
         let withoutMax: [ThinkingLevel] = [.off, .low, .medium, .high, .xhigh]
         return [
+            // GPT-6.2 Sol rejects "none"; GPT-6.3 Astra lists only low to max.
+            "gpt-6.3-astra": [.low, .medium, .high, .xhigh, .max],
+            "gpt-6.2-sol": [.low, .medium, .high, .xhigh, .max],
+            "gpt-6.1-terra": withMax,
             "gpt-6-luna": withMax,
             "gpt-6-sol": withMax,
             "gpt-5.6-luna": withMax,
@@ -91,6 +97,15 @@ enum ThinkingCapabilities {
             // gpt-4.1 models don't reason: no row, "Default" only.
         ]
     }()
+
+    /// What "Default" sends for OpenAI models upstream doesn't know (`ThinkingRequests.sendsOpenAIDefault`):
+    /// upstream's own choice for its models, the lowest-latency effort the model accepts. A model not listed
+    /// here gets no `reasoning_effort` at all, so the API's own default applies.
+    static let openAIDefaultLevels: [String: ThinkingLevel] = [
+        "gpt-6.3-astra": .low,
+        "gpt-6.2-sol": .low,
+        "gpt-6.1-terra": .off,
+    ]
 
     // MARK: - Gemini (Interactions API generation_config.thinking_level; no 3.x model turns fully off)
 
@@ -116,10 +131,22 @@ enum ThinkingCapabilities {
         /// The API's own default effort, which upstream gets because it sends no thinking settings.
         let apiDefault: ThinkingLevel
         /// The `thinking` object that turns thinking off on this model; valid only at effort high or below.
-        let offThinking: [String: Any]
+        /// Nil on models whose thinking is always on (no "Off" level).
+        let offThinking: [String: Any]?
     }
 
     static let anthropicLevels: [String: AnthropicModel] = [
+        // Adaptive thinking is always on: thinking "disabled" returns a 400 at every effort.
+        "claude-fable-5-2": AnthropicModel(
+            levels: [.low, .medium, .high, .xhigh, .max],
+            apiDefault: .high,
+            offThinking: nil
+        ),
+        "claude-opus-5-5": AnthropicModel(
+            levels: [.low, .medium, .high, .xhigh, .max],
+            apiDefault: .medium,
+            offThinking: nil
+        ),
         "claude-sonnet-5-5": AnthropicModel(
             levels: [.off, .low, .medium, .high, .xhigh, .max],
             apiDefault: .high,
