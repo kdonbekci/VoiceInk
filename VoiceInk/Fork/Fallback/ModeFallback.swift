@@ -50,6 +50,12 @@ enum ModeFallback {
         }
     }
 
+    /// Gives `destinationID` the fallbacks saved for `sourceID`, as stored (see `ForkModeSettings.copy`).
+    static func copySaved(from sourceID: UUID, to destinationID: UUID) {
+        let data = UserDefaults.standard.data(forKey: keyPrefix + sourceID.uuidString)
+        UserDefaults.standard.set(data, forKey: keyPrefix + destinationID.uuidString)
+    }
+
     // MARK: - Editing: the mode form stages a change; Save commits it, closing without saving drops it.
 
     /// Called when the mode editor opens (hook in `ModeConfigEditorView.prepareView`).

@@ -21,6 +21,11 @@ enum ModeThinking {
         }
     }
 
+    /// Gives `destinationID` the level saved for `sourceID` (see `ForkModeSettings.copy`).
+    static func copySaved(from sourceID: UUID, to destinationID: UUID) {
+        save(savedLevel(for: sourceID), for: destinationID)
+    }
+
     // MARK: - Editing: the mode form stages a change; Save commits it, closing without saving drops it.
 
     /// Called when the mode editor opens (hook in `ModeConfigEditorView.prepareView`).

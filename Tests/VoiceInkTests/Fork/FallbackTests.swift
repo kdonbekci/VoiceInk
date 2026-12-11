@@ -350,6 +350,43 @@ struct ModeFallbackTests {
         #expect(await models(for: withFallback) == ["x/model", "claude-haiku-5-5"])
         #expect(await models(for: without) == ["x/model"])
     }
+
+    @Test func aDuplicatedModeGetsTheSourceModesThinkingAndFallbacks() {
+        let source = UUID()
+        let duplicate = UUID()
+        let empty = UUID()
+        defer {
+            for modeID in [source, duplicate, empty] {
+                clear(modeID)
+                ModeThinking.beginEditing(modeID: modeID)
+                ModeThinking.stage(nil, for: modeID)
+                ModeThinking.commit(modeID: modeID)
+            }
+        }
+        let sonnet = EnhancementFallback.Target(provider: .anthropic, model: "claude-sonnet-5-5", thinkingLevel: .high)
+
+        ModeFallback.beginEditing(modeID: source)
+        ModeFallback.stage([sonnet, haiku], for: source)
+        ModeFallback.commit(modeID: source)
+        ModeThinking.beginEditing(modeID: source)
+        ModeThinking.stage(.low, for: source)
+        ModeThinking.commit(modeID: source)
+
+        ForkModeSettings.copy(from: source, to: duplicate)
+        #expect(ModeFallback.savedTargets(for: duplicate) == [sonnet, haiku])
+        #expect(ModeThinking.savedLevel(for: duplicate) == .low)
+
+        // A mode with nothing saved copies nothing, also over values left behind under the new ID.
+        ForkModeSettings.copy(from: empty, to: duplicate)
+        #expect(ModeFallback.savedTargets(for: duplicate).isEmpty)
+        #expect(ModeThinking.savedLevel(for: duplicate) == nil)
+
+        // The copy is the duplicate's own: changing it leaves the source alone.
+        ModeFallback.beginEditing(modeID: duplicate)
+        ModeFallback.stage([haiku], for: duplicate)
+        ModeFallback.commit(modeID: duplicate)
+        #expect(ModeFallback.savedTargets(for: source) == [sonnet, haiku])
+    }
 }
 
 struct FallbackHistoryTests {

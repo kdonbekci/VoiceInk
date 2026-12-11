@@ -311,6 +311,7 @@ class ModeManager: ObservableObject {
         // Shortcuts are keyed by mode ID, so the duplicate starts without a shortcut.
         let previousEnabledConfigIds = enabledConfigurationIds
         configurations.insert(duplicate, at: index + 1)
+        ForkModeSettings.copy(from: source.id, to: duplicate.id)  // Fork: copy thinking level and fallbacks.
         saveConfigurations()
         postShortcutAvailabilityChangeIfNeeded(previousEnabledConfigIds: previousEnabledConfigIds)
         return duplicate
