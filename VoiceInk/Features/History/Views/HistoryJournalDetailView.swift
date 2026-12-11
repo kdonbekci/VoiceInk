@@ -88,6 +88,7 @@ struct HistoryTranscriptDetail: View {
                     }
                     processedStep
                     if enhancedText != nil {
+                        FallbackFailedStep(transcription: transcription)  // Fork: the failed model before a fallback (VoiceInk/Fork/Fallback).
                         enhancedStep
                     }
                 }
@@ -306,8 +307,8 @@ struct HistoryTranscriptDetail: View {
         if let enhancedText {
             let detail = [
                 transcription.promptName,
-                transcription.aiEnhancementModelName,
-                transcription.enhancementDuration?.formatTiming(),
+                FallbackHistory.model(for: transcription) ?? transcription.aiEnhancementModelName,  // Fork: the fallback's model (VoiceInk/Fork/Fallback).
+                FallbackHistory.duration(for: transcription) ?? transcription.enhancementDuration?.formatTiming(),  // Fork: the fallback's own time.
                 ThinkingHistory.shared.detail(for: transcription),  // Fork: per-mode thinking level (VoiceInk/Fork/Thinking).
                 FallbackHistory.detail(for: transcription),  // Fork: fallback model wrote it (VoiceInk/Fork/Fallback).
             ]
@@ -521,7 +522,7 @@ struct HistoryTranscriptDetail: View {
 
 // MARK: - Step
 
-private struct JournalTitleAction {
+struct JournalTitleAction {  // Fork: not private, for JournalStep.
     let help: LocalizedStringKey
     let perform: () -> Void
 }
@@ -578,7 +579,7 @@ private struct JournalCollapsedStep: View {
     }
 }
 
-private struct JournalStep<Trailing: View, Content: View>: View {
+struct JournalStep<Trailing: View, Content: View>: View {  // Fork: not private, so FallbackFailedStep can use it.
     let tint: Color
     let title: LocalizedStringKey
     let detail: String

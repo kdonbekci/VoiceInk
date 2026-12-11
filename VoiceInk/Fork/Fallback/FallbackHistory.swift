@@ -17,6 +17,11 @@ enum FallbackHistory {
         let provider: String
         let model: String
         let date: Date
+        /// How long the mode's model ran before failing, and the level it ran at. Nil in older records.
+        var failedDuration: TimeInterval? = nil
+        var failedThinking: ThinkingHistory.Record? = nil
+        /// How long the fallback took to write the text. Nil in older records.
+        var duration: TimeInterval? = nil
     }
 
     static let shared = EnhancementRecordStore<Record>(
@@ -27,9 +32,33 @@ enum FallbackHistory {
         shared.record(for: transcription).map(title(for:))
     }
 
-    /// Part of the enhanced step's detail line (hook in `HistoryJournalDetailView.enhancedStep`).
+    // MARK: - Enhanced step (hooks in `HistoryJournalDetailView.enhancedStep`)
+
+    /// Marks the enhanced step's detail line when the fallback wrote the text.
     static func detail(for transcription: Transcription) -> String? {
-        shared.record(for: transcription).map { String(localized: "Fallback: \($0.model)") }
+        shared.record(for: transcription).map { _ in String(localized: "Fallback") }
+    }
+
+    /// The model that wrote the text, in place of the mode's model upstream stored.
+    static func model(for transcription: Transcription) -> String? {
+        shared.record(for: transcription)?.model
+    }
+
+    /// The fallback's own time, in place of upstream's, which also counts the failed attempt.
+    static func duration(for transcription: Transcription) -> String? {
+        shared.record(for: transcription)?.duration?.formatTiming()
+    }
+
+    /// The failed attempt's detail line: its model, how long it ran, and its thinking level.
+    static func failedDetail(for record: Record) -> String {
+        [
+            record.failedModel,
+            record.failedDuration?.formatTiming(),
+            record.failedThinking.map { String(localized: "Thinking: \(ThinkingHistory.title(for: $0))") },
+        ]
+        .compactMap { $0 }
+        .filter { !$0.isEmpty }
+        .joined(separator: " · ")
     }
 
     static func title(for record: Record) -> String {

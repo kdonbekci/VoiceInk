@@ -92,10 +92,43 @@ enum ModeThinking {
     ) async rethrows -> (T, ThinkingHistory.Record) {
         let level = if let levelOverride { levelOverride.level } else { modeID.flatMap(savedLevel(for:)) }
         let active = level.map(ActiveEnhancement.init(level:))
-        let result = try await $current.withValue(active, operation: operation)
-        let record = ThinkingHistory.Record(
-            level: level, applied: active?.applied.load(ordering: .relaxed) ?? false, date: Date())
-        return (result, record)
+        func record() -> ThinkingHistory.Record {
+            let record = ThinkingHistory.Record(
+                level: level, applied: active?.applied.load(ordering: .relaxed) ?? false, date: Date())
+            attemptObserver?.report(record)
+            return record
+        }
+        do {
+            let result = try await $current.withValue(active, operation: operation)
+            return (result, record())
+        } catch {
+            _ = record()
+            throw error
+        }
+    }
+
+    // MARK: - Observing an attempt that may fail
+
+    /// Collects what the last request inside `observing` ran with, also when it threw: history saves
+    /// only successful requests, and the fallback's history step shows the level its failed attempt used.
+    final class AttemptObserver: Sendable {
+        private let last = Mutex<ThinkingHistory.Record?>(nil)
+
+        var record: ThinkingHistory.Record? { last.withLock { $0 } }
+
+        fileprivate func report(_ record: ThinkingHistory.Record) {
+            last.withLock { $0 = record }
+        }
+    }
+
+    @TaskLocal private static var attemptObserver: AttemptObserver?
+
+    /// Runs `operation` with `observer` collecting the thinking level its request ran with.
+    nonisolated(nonsending) static func observing<T>(
+        _ observer: AttemptObserver,
+        operation: nonisolated(nonsending) () async throws -> T
+    ) async rethrows -> T {
+        try await $attemptObserver.withValue(observer, operation: operation)
     }
 
     /// A level that replaces the mode's saved one, for a request made for another model than the mode's.

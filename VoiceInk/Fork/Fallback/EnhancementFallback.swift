@@ -49,11 +49,17 @@ enum EnhancementFallback {
             return try await operation(configuration)
         }
 
+        let clock = ContinuousClock()
+        let primaryStart = clock.now
+        let primaryThinking = ModeThinking.AttemptObserver()
         do {
             return try await $isTryingPrimary.withValue(true) {
-                try await operation(configuration)
+                try await ModeThinking.observing(primaryThinking) {
+                    try await operation(configuration)
+                }
             }
         } catch {
+            let failedDuration = seconds(clock.now - primaryStart)
             // Upstream turns a cancelled chat request into a custom error, so ask the task too.
             guard !(error is CancellationError), !Task.isCancelled else { throw error }
 
@@ -65,16 +71,19 @@ enum EnhancementFallback {
             )
 
             do {
+                let fallbackStart = clock.now
                 let reply = try await showingInHUD {
                     try await ModeThinking.withLevel(target?.thinkingLevel) {
                         try await operation(fallback)
                     }
                 }
+                let duration = seconds(clock.now - fallbackStart)
                 if !reply.text.isEmpty {
                     let record = FallbackHistory.Record(
                         failedProvider: failedProvider, failedModel: failedModel,
                         failure: FallbackHistory.shortened(failure),
-                        provider: fallback.provider?.rawValue ?? "", model: fallback.modelName ?? "", date: Date())
+                        provider: fallback.provider?.rawValue ?? "", model: fallback.modelName ?? "", date: Date(),
+                        failedDuration: failedDuration, failedThinking: primaryThinking.record, duration: duration)
                     history.save(
                         record, text: reply.text, systemMessage: reply.systemMessage, userMessage: reply.userMessage)
                 }
@@ -102,6 +111,11 @@ enum EnhancementFallback {
             await FallbackActivity.end()
             throw error
         }
+    }
+
+    private static func seconds(_ duration: Duration) -> TimeInterval {
+        let (seconds, attoseconds) = duration.components
+        return TimeInterval(seconds) + TimeInterval(attoseconds) / 1e18
     }
 
     /// The request to make when the mode's model fails, or nil when there is nothing to fall back to:

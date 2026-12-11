@@ -71,6 +71,10 @@ struct EnhancementFallbackTests {
         #expect(record.provider == "Anthropic")
         #expect(record.model == "claude-haiku-5-5")
         #expect(!record.failure.isEmpty)
+        #expect(record.failedDuration != nil)
+        #expect(record.duration != nil)
+        // No mode, so the failed attempt ran at "Default", and nothing recorded it inside `withThinking`.
+        #expect(record.failedThinking == nil)
     }
 
     @Test func whenBothFailThePrimaryErrorIsThrown() async {
@@ -202,6 +206,21 @@ struct ModeFallbackTests {
         #expect(try await levels(fallbackLevel: .low) == [.high, .low])
         #expect(try await levels(fallbackLevel: nil) == [.high, nil])
         #expect(ModeThinking.activeLevel == nil)
+
+        // The record keeps the level the failed attempt ran at, for its history step.
+        let record = try #require(history.record(text: "fallback", systemMessage: nil, userMessage: nil))
+        #expect(record.failedThinking?.level == .high)
+    }
+
+    @Test func failedAttemptsThinkingIsObservedWhenItThrows() async {
+        let observer = ModeThinking.AttemptObserver()
+        try? await ModeThinking.observing(observer) {
+            try await ModeThinking.withLevel(.medium) {
+                _ = try await ModeThinking.withThinking(nil) { () async throws -> Int in throw EnhancementError.timeout }
+            }
+        }
+        #expect(observer.record?.level == .medium)
+        #expect(observer.record?.applied == false)
     }
 
     @Test func hudActivityCountsOverlappingFallbacks() {
@@ -275,5 +294,21 @@ struct FallbackHistoryTests {
         #expect(
             FallbackHistory.title(for: record)
                 == "claude-haiku-5-5 (Anthropic), after x/model failed: Rate limit exceeded.")
+    }
+
+    @Test func failedDetailShowsModelTimeAndThinking() {
+        var record = FallbackHistory.Record(
+            failedProvider: "OpenRouter", failedModel: "x/model", failure: "Request timed out.",
+            provider: "Anthropic", model: "claude-haiku-5-5", date: Date())
+        #expect(FallbackHistory.failedDetail(for: record) == "x/model")
+        record.failedDuration = 12.34
+        record.failedThinking = ThinkingHistory.Record(level: .high, applied: true, date: Date())
+        #expect(FallbackHistory.failedDetail(for: record) == "x/model · 12.3s · Thinking: High")
+    }
+
+    @Test func olderRecordsWithoutTimesStillDecode() throws {
+        let json = #"{"failedProvider":"OpenRouter","failedModel":"x","failure":"f","provider":"Anthropic","model":"m","date":0}"#
+        let record = try JSONDecoder().decode(FallbackHistory.Record.self, from: Data(json.utf8))
+        #expect(record.duration == nil && record.failedDuration == nil && record.failedThinking == nil)
     }
 }
