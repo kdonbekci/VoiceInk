@@ -309,6 +309,7 @@ struct HistoryTranscriptDetail: View {
                 transcription.aiEnhancementModelName,
                 transcription.enhancementDuration?.formatTiming(),
                 ThinkingHistory.shared.detail(for: transcription),  // Fork: per-mode thinking level (VoiceInk/Fork/Thinking).
+                FallbackHistory.detail(for: transcription),  // Fork: fallback model wrote it (VoiceInk/Fork/Fallback).
             ]
             .compactMap { $0 }
             .filter { !$0.isEmpty }

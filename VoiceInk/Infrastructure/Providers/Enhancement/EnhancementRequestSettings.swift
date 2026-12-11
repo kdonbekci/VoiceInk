@@ -12,6 +12,7 @@ enum EnhancementRequestSettings {
     }
 
     static var retryOnTimeout: Bool {
+        if let forced = EnhancementFallback.retryOnTimeoutOverride { return forced }  // Fork: a waiting fallback beats a retry (VoiceInk/Fork/Fallback).
         guard UserDefaults.standard.object(forKey: retryOnTimeoutKey) != nil else {
             return defaultRetryOnTimeout
         }

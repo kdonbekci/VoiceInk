@@ -90,12 +90,28 @@ enum ModeThinking {
         _ modeID: UUID?,
         operation: nonisolated(nonsending) () async throws -> T
     ) async rethrows -> (T, ThinkingHistory.Record) {
-        let level = modeID.flatMap(savedLevel(for:))
+        let level = if let levelOverride { levelOverride.level } else { modeID.flatMap(savedLevel(for:)) }
         let active = level.map(ActiveEnhancement.init(level:))
         let result = try await $current.withValue(active, operation: operation)
         let record = ThinkingHistory.Record(
             level: level, applied: active?.applied.load(ordering: .relaxed) ?? false, date: Date())
         return (result, record)
+    }
+
+    /// A level that replaces the mode's saved one, for a request made for another model than the mode's.
+    @TaskLocal private static var levelOverride: LevelOverride?
+
+    private struct LevelOverride: Sendable {
+        let level: ThinkingLevel?
+    }
+
+    /// Runs `operation` with `level` in place of the mode's saved level; nil is "Default".
+    /// Used for the mode's fallback model (`EnhancementFallback`), which has its own level.
+    nonisolated(nonsending) static func withLevel<T>(
+        _ level: ThinkingLevel?,
+        operation: nonisolated(nonsending) () async throws -> T
+    ) async rethrows -> T {
+        try await $levelOverride.withValue(LevelOverride(level: level), operation: operation)
     }
 
     private final class ActiveEnhancement: Sendable {

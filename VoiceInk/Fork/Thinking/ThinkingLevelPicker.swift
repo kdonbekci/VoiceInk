@@ -1,17 +1,37 @@
 import LLMkit
 import SwiftUI
 
-/// Fork: the mode form's "Thinking" row, shown under "AI Model" (hook in `ModeConfigFormView.aiModelPicker`).
+/// Fork: the mode form's "Thinking" row, shown under "AI Model" (hook in `ModeConfigFormView.aiModelPicker`),
+/// and the fallback model's, under "Fallback Model" (`ModeFallbackPicker`).
 /// Lists only the levels the chosen model accepts; hidden for models that have none.
 struct ThinkingLevelPicker: View {
-    let modeID: UUID
     let provider: AIProvider
     let model: String
+    private let title: LocalizedStringKey
+    /// The staged level, which may have been chosen for another model.
+    private let staged: Binding<ThinkingLevel?>
+
+    /// The mode's own level, staged in `ModeThinking`.
+    init(modeID: UUID, provider: AIProvider, model: String) {
+        self.init(
+            "Thinking", provider: provider, model: model,
+            selection: Binding(
+                get: { ModeThinking.stagedLevel(for: modeID) },
+                set: { level in ModeThinking.stage(level, for: modeID) }))
+    }
+
+    init(_ title: LocalizedStringKey, provider: AIProvider, model: String, selection: Binding<ThinkingLevel?>) {
+        self.title = title
+        self.provider = provider
+        self.model = model
+        self.staged = selection
+    }
 
     @EnvironmentObject private var aiService: AIService
     @AppStorage(EnhancementRequestSettings.timeoutKey) private var timeoutSeconds =
         EnhancementRequestSettings.defaultTimeoutSeconds
 
+    /// Observed so the mode's row redraws when its staged level changes; the binding alone wouldn't.
     @ObservedObject private var drafts = ModeThinking.Drafts.shared
 
     private var openRouterModel: OpenRouterModel? {
@@ -25,8 +45,8 @@ struct ThinkingLevelPicker: View {
     /// A level saved for another model shows as Default here, and is dropped once the model changes.
     private var selection: Binding<ThinkingLevel?> {
         Binding(
-            get: { drafts.level(for: modeID).flatMap { levels.contains($0) ? $0 : nil } },
-            set: { level in ModeThinking.stage(level, for: modeID) }
+            get: { staged.wrappedValue.flatMap { levels.contains($0) ? $0 : nil } },
+            set: { level in staged.wrappedValue = level }
         )
     }
 
@@ -38,7 +58,7 @@ struct ThinkingLevelPicker: View {
                 title: title(for:)
             ) {
                 HStack(spacing: 4) {
-                    Text("Thinking")
+                    Text(title)
                     InfoTip(
                         "How much the model reasons before rewriting your transcript. Higher levels can help with complex prompts but take longer and cost more. Default keeps VoiceInk's own setting for this model."
                     )
@@ -73,7 +93,7 @@ struct ThinkingLevelPicker: View {
     }
 
     private func dropLevelIfInvalid() {
-        guard let level = drafts.level(for: modeID), !levels.contains(level) else { return }
-        ModeThinking.stage(nil, for: modeID)
+        guard let level = staged.wrappedValue, !levels.contains(level) else { return }
+        staged.wrappedValue = nil
     }
 }

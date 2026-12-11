@@ -266,13 +266,15 @@ class AIEnhancementService: ObservableObject {
         let promptName = configuration.prompt?.title
 
         do {
-            // Fork: run the request with this mode's thinking level active (VoiceInk/Fork/Thinking).
-            let requestResult = try await ModeThinking.withMode(configuration.mode?.id) { try await makeRequest(
+            // Fork: on failure, retry with the fallback model (VoiceInk/Fork/Fallback); run each request
+            // with its mode's thinking level active (VoiceInk/Fork/Thinking).
+            let requestResult = try await EnhancementFallback.run(configuration) { configuration in
+                try await ModeThinking.withMode(configuration.mode?.id) { try await makeRequest(
                 text: text,
                 configuration: configuration,
                 contextSnapshot: contextSnapshot,
                 vocabulary: preparedVocabulary
-            ) }
+            ) } }
             let endTime = Date()
             let duration = endTime.timeIntervalSince(startTime)
             return AIEnhancementResult(

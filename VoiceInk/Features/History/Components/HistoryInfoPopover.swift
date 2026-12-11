@@ -146,6 +146,7 @@ struct HistoryInfoPopover: View {
         add("bolt", "Mode", transcription.modeName)
         add("text.bubble", "Prompt", transcription.promptName)
         add("brain", "Thinking", ThinkingHistory.shared.title(for: transcription))  // Fork: per-mode thinking level (VoiceInk/Fork/Thinking).
+        add("arrow.triangle.branch", "Fallback", FallbackHistory.title(for: transcription))  // Fork: fallback model wrote it (VoiceInk/Fork/Fallback).
         return items
     }
 

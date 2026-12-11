@@ -401,6 +401,7 @@ struct ModeConfigFormView: View {
                 if let provider = configuredSelectedAIProvider {
                     aiModelPicker(for: provider)
                     if provider != .voiceInkRefine {
+                        ModeFallbackPicker(modeID: draft.id)  // Fork: per-mode fallback model (VoiceInk/Fork/Fallback).
                         promptPicker
                     }
                 }

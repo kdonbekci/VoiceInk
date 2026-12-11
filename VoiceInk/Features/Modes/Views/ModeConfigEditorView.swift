@@ -73,6 +73,7 @@ struct ModeConfigEditorView: View {
 
     private func prepareView() {
         ModeThinking.beginEditing(modeID: draft.id)  // Fork: stage this mode's thinking level.
+        ModeFallback.beginEditing(modeID: draft.id)  // Fork: stage this mode's fallback model.
         modeWarmupStore.configure(
             aiService: aiService,
             enhancementService: enhancementService,
@@ -118,6 +119,7 @@ struct ModeConfigEditorView: View {
 
         didSaveConfiguration = true
         ModeThinking.commit(modeID: draft.id)  // Fork: save the staged thinking level.
+        ModeFallback.commit(modeID: draft.id)  // Fork: save the staged fallback model.
         onDismiss()
     }
 
